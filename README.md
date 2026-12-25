@@ -56,6 +56,13 @@ Set these in a `.env` file next to `docker-compose.yml`.
 If Paradee fails to load, the service logs the reason and uses Piper for those
 languages, provided they are listed in `TTS_LANGS`.
 
+## German text normalization
+
+Before German text is synthesized, `normalize_de.py` writes out numbers, dates, times,
+units and abbreviations. Set `NORMALIZE=0` under `environment` to turn this off.
+Own pronunciation fixes go into `models/lexicon_de.txt`, one `word=pronunciation` per
+line. Restart the container after changing it.
+
 ## API
 
 | Request | Result |
