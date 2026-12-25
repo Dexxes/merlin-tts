@@ -1,0 +1,29 @@
+name: merlin-tts
+
+services:
+  # Piper-TTS-Daemon für merlin. Nextcloud (PHP-FPM auf dem Host) erreicht ihn unter 127.0.0.1:5051
+  merlin-tts:
+    build: .
+    container_name: merlin-tts
+    restart: unless-stopped
+    ports:
+      # Nur auf dem Loopback des Hosts: der Daemon hat keine Anmeldung. 127.0.0.1 nicht entfernen.
+      - "127.0.0.1:5051:5051"
+    volumes:
+      - ./models:/models                      # Stimmen, werden beim ersten Start geladen
+    environment:
+      LANGS: "${TTS_LANGS:-de}"               # Piper: weitere it (je ca. 60-80 MB RAM); en,fr,es als Ersatz für Paradee
+      VOICE_DE_QUALITY: "${VOICE_DE_QUALITY:-medium}"   # medium = ca. 2x schneller als high
+      PARADEE_LANGS: "${PARADEE_LANGS:-en,fr,es}"       # Sprachen, die Paradee übernimmt
+      PARADEE_VOICE: "${PARADEE_VOICE:-bf_isabella}"    # Englisch: bf_isabella, bm_fable, af_heart, am_puck
+      PARADEE_LEAD_SILENCE: "${PARADEE_LEAD_SILENCE:-0.2}"  # Stille vor dem ersten Ton (Sekunden)
+      MAX_PARALLEL: "1"                       # N100: eine Synthese gleichzeitig
+      MP3_BITRATE: "48k"
+      OMP_NUM_THREADS: "2"
+    cpus: 2.0
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://127.0.0.1:5051/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
