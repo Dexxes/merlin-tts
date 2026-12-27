@@ -17,7 +17,7 @@ services:
       PARADEE_LANGS: "${PARADEE_LANGS:-en,fr,es}"       # Sprachen, die Paradee übernimmt
       PARADEE_VOICE: "${PARADEE_VOICE:-bf_isabella}"    # Englisch: bf_isabella, bm_fable, af_heart, am_puck
       PARADEE_LEAD_SILENCE: "${PARADEE_LEAD_SILENCE:-0.2}"  # Stille vor dem ersten Ton (Sekunden)
-      MAX_PARALLEL: "2"                       # zweiter Platz, weil merlin einen Artikel zu Ende rendert
+      MAX_PARALLEL: "2"                       # zweiter Platz: Download läuft neben dem Vorlesen
       MP3_BITRATE: "48k"
       OMP_NUM_THREADS: "2"
     cpus: 2.0
