@@ -68,7 +68,7 @@ line. Restart the container after changing it.
 | Request | Result |
 |---|---|
 | `POST /synthesize` with `{"text": "…", "lang": "de", "speaker": 7}` | `201 {"session_id": "…"}` (`speaker` is optional) |
-| `GET /stream/{session_id}` | MP3 stream, once per session |
+| `GET /stream/{session_id}` | MP3 stream, once per session. If synthesis fails or no slot gets free, the connection is cut, so an incomplete stream is never taken for a complete one |
 | `DELETE /stream/{session_id}` | `204`, drops the session |
 | `GET /health` | loaded languages and which ones Paradee handles |
 

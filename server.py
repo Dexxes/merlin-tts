@@ -24,6 +24,8 @@ from normalize_de import normalize as normalize_de
 MODEL_DIR = os.environ.get("MODEL_DIR", "/models")
 LANGS = [x for x in os.environ.get("LANGS", "de").split(",") if x]
 MAX_PARALLEL = int(os.environ.get("MAX_PARALLEL", "1"))
+# Sekunden, die ein Stream auf einen freien Platz wartet (unter dem 2-Minuten-Timeout der Android-App)
+SLOT_WAIT = float(os.environ.get("SLOT_WAIT", "100"))
 SESSION_TTL = int(os.environ.get("SESSION_TTL", "60"))
 BITRATE = os.environ.get("MP3_BITRATE", "48k")
 LENGTH_SCALE = float(os.environ.get("LENGTH_SCALE", "1.0"))
@@ -53,6 +55,7 @@ paradee_langs = paradee.langs if paradee else []
 slots = threading.BoundedSemaphore(MAX_PARALLEL)
 sessions: dict = {}
 lock = threading.Lock()
+piper_lock = threading.Lock()  # espeak (Phonemisierung) ist nicht thread-sicher
 app = FastAPI()
 
 
@@ -107,8 +110,18 @@ def _piper_source(sess):
         length_scale=LENGTH_SCALE,
     )
     # synthesize() liefert einen Chunk je Satz -> Wiedergabe startet nach Satz 1
-    chunks = (c.audio_int16_bytes for c in voice.synthesize(sess["text"], cfg))
-    return voice.config.sample_rate, chunks
+    return voice.config.sample_rate, _locked_chunks(voice.synthesize(sess["text"], cfg))
+
+
+def _locked_chunks(sentences):
+    """Satz für Satz unter piper_lock, damit sich parallele Streams abwechseln."""
+    sentences = iter(sentences)
+    while True:
+        with piper_lock:
+            chunk = next(sentences, None)
+        if chunk is None:
+            return
+        yield chunk.audio_int16_bytes
 
 
 async def _mp3_stream(sess):
@@ -118,18 +131,21 @@ async def _mp3_stream(sess):
         sample_rate, chunks = _piper_source(sess)
     # async, damit ein Abbruch durch den Client sofort im finally unten ankommt. Die frühere
     # synchrone Variante blieb dann bei vollem ffmpeg-Puffer stehen und gab den Slot nie frei.
-    for _ in range(300):
+    # Fehler brechen die Verbindung ab, statt den Stream normal zu beenden: merlin speichert
+    # nur vollständig übertragenes Audio.
+    for _ in range(max(1, int(SLOT_WAIT * 10))):
         if slots.acquire(blocking=False):
             break
         await asyncio.sleep(0.1)
     else:
-        return
+        raise RuntimeError("no free synthesis slot")
     proc = subprocess.Popen(
         ["ffmpeg", "-loglevel", "error", "-f", "s16le", "-ar", str(sample_rate),
          "-ac", "1", "-i", "-", "-f", "mp3", "-b:a", BITRATE, "-"],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE,
     )
     stop = threading.Event()
+    failed = []
 
     def feed():
         try:
@@ -138,8 +154,10 @@ async def _mp3_stream(sess):
                     break
                 proc.stdin.write(data)
                 proc.stdin.flush()
-        except (BrokenPipeError, ValueError):
-            pass
+        except Exception as e:
+            if not stop.is_set():  # nach einem Abbruch durch den Client erwartet
+                print(f"Synthese abgebrochen: {e!r}", flush=True)
+                failed.append(e)
         finally:
             try:
                 proc.stdin.close()
@@ -154,6 +172,8 @@ async def _mp3_stream(sess):
             if not data:
                 break
             yield data
+        if failed or await asyncio.to_thread(proc.wait) != 0:
+            raise RuntimeError("synthesis failed")
     finally:  # läuft auch bei Client-Abbruch
         stop.set()
         proc.kill()
